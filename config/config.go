@@ -32,6 +32,10 @@ type Config struct {
 
 	RateLimitRPS   int
 	RateLimitBurst int
+
+	ImageKitPrivateKey string
+	ImageKitPublicKey  string
+	ImageKitURL        string
 }
 
 func Load() *Config {
@@ -60,6 +64,10 @@ func Load() *Config {
 
 		RateLimitRPS:   getEnvInt("RATE_LIMIT_RPS", 10),
 		RateLimitBurst: getEnvInt("RATE_LIMIT_BURST", 100),
+
+		ImageKitPrivateKey: getEnv("IMAGEKIT_PRIVATE_KEY", ""),
+		ImageKitPublicKey:  getEnv("IMAGEKIT_PUBLIC_KEY", ""),
+		ImageKitURL:        getEnv("IMAGEKIT_URL", ""),
 	}
 }
 

@@ -39,7 +39,7 @@ func Validate(data interface{}) error {
         errors = append(errors, formatValidationError(err))
     }
     
-    return fmt.Errorf(strings.Join(errors, "; "))
+    return fmt.Errorf("%s", strings.Join(errors, "; "))
 }
 
 // formatValidationError formats a single validation error

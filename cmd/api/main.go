@@ -9,9 +9,8 @@ import (
 	"topup-api/internal/routes"
 	"topup-api/internal/services"
 	"topup-api/pkg/database"
+	"topup-api/pkg/imagekit"
 	"topup-api/pkg/payment"
-
-	// "topup-api/pkg/payment"
 
 	"github.com/joho/godotenv"
 )
@@ -40,13 +39,17 @@ func main() {
 
 	paymentGateway := payment.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransClientKey, cfg.MidtransClientID, cfg.IsProduction())
 
+	ikService := imagekit.NewImageKitService()
+
 	authService := services.NewAuthService(*userRepo, cfg.JWTSecret)
+	adminService := services.NewAdminService(*gameRepo)
 	gameService := services.NewGameService(*gameRepo, *productRepo)
 	productService := services.NewProductService(*productRepo, *gameRepo)
 	transactionService := services.NewTransactionService(db, *transactionRepo, *productRepo, *channelRepo, *gameRepo, paymentGateway)
 	paymentService := services.NewPaymentService(*channelRepo)
 
 	authHandler := handlers.NewAuthHandler(authService)
+	adminHandler := handlers.NewAdminHandler(adminService, ikService)
 	gameHandler := handlers.NewGameHandler(&gameService)
 	productHandler := handlers.NewProductHandler(productService)
 	transactionHandler := handlers.NewTransactionHandler(&transactionService)
@@ -54,6 +57,7 @@ func main() {
 
 	router := routes.SetupRouter(
 		authHandler,
+		adminHandler,
 		gameHandler,
 		productHandler,
 		transactionHandler,

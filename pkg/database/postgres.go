@@ -63,7 +63,6 @@ func AutoMigrate(db *gorm.DB) error {
 }
 
 func SeedDatabase(db *gorm.DB) error {
-	// Check if data already exists
 	var count int64
 	db.Model(&models.Game{}).Count(&count)
 	if count > 0 {
@@ -82,6 +81,22 @@ func SeedDatabase(db *gorm.DB) error {
 			Category:    "moba",
 			Description: "Top-up Diamond Mobile Legends: Bang Bang",
 			Status:      models.GameStatusActive,
+			InputFields: []models.GameInputField{
+				{
+					Name:        "user_id",
+					Label:       "User ID",
+					Type:        "number",
+					Placeholder: "Contoh: 12345678",
+					Required:    true,
+				},
+				{
+					Name:        "zone_id",
+					Label:       "Zone ID",
+					Type:        "number",
+					Placeholder: "Contoh: 1234",
+					Required:    true,
+				},
+			},
 		},
 		{
 			Name:        "Free Fire",
@@ -90,6 +105,15 @@ func SeedDatabase(db *gorm.DB) error {
 			Category:    "battle-royale",
 			Description: "Top-up Diamond Free Fire",
 			Status:      models.GameStatusActive,
+			InputFields: []models.GameInputField{
+				{
+					Name:        "player_id",
+					Label:       "Player ID",
+					Type:        "number",
+					Placeholder: "Masukan Player ID",
+					Required:    true,
+				},
+			},
 		},
 		{
 			Name:        "PUBG Mobile",
@@ -98,6 +122,15 @@ func SeedDatabase(db *gorm.DB) error {
 			Category:    "battle-royale",
 			Description: "Top-up UC PUBG Mobile",
 			Status:      models.GameStatusActive,
+			InputFields: []models.GameInputField{
+				{
+					Name:        "player_id",
+					Label:       "Player ID",
+					Type:        "number",
+					Placeholder: "Masukan Player ID",
+					Required:    true,
+				},
+			},
 		},
 		{
 			Name:        "Genshin Impact",
@@ -106,6 +139,28 @@ func SeedDatabase(db *gorm.DB) error {
 			Category:    "rpg",
 			Description: "Top-up Genesis Crystal Genshin Impact",
 			Status:      models.GameStatusActive,
+			InputFields: []models.GameInputField{
+				{
+					Name:        "uid",
+					Label:       "UID",
+					Type:        "number",
+					Placeholder: "Masukan UID",
+					Required:    true,
+				},
+				{
+					Name:        "server",
+					Label:       "Server",
+					Type:        "select",
+					Placeholder: "Pilih Server",
+					Required:    true,
+					Options: []models.InputFieldOption{
+						{Value: "os_asia", Label: "Asia"},
+						{Value: "os_usa", Label: "America"},
+						{Value: "os_euro", Label: "Europe"},
+						{Value: "os_cht", Label: "TW, HK, MO"},
+					},
+				},
+			},
 		},
 		{
 			Name:        "Valorant",
@@ -114,6 +169,15 @@ func SeedDatabase(db *gorm.DB) error {
 			Category:    "fps",
 			Description: "Top-up Valorant Points",
 			Status:      models.GameStatusActive,
+			InputFields: []models.GameInputField{
+				{
+					Name:        "riot_id",
+					Label:       "Riot ID (Username#Tag)",
+					Type:        "text",
+					Placeholder: "Contoh: Player#123",
+					Required:    true,
+				},
+			},
 		},
 	}
 
@@ -168,38 +232,38 @@ func SeedDatabase(db *gorm.DB) error {
 			Status:     models.ChannelStatusActive,
 		},
 		{
-            Code:       "bri_va", 
-            Name:       "BRI Virtual Account",
-            Type:       models.ChannelTypeVA,
-            Provider:   "midtrans",
-            FeeFlat:    4000,
-            FeePercent: 0,
-            MinAmount:  10000,
-            MaxAmount:  50000000,
-            Status:     models.ChannelStatusActive,
-        },
-        {
-            Code:       "echannel",
-            Name:       "Mandiri Bill Payment",
-            Type:       models.ChannelTypeVA,
-            Provider:   "midtrans",
-            FeeFlat:    4000,
-            FeePercent: 0,
-            MinAmount:  10000,
-            MaxAmount:  50000000,
-            Status:     models.ChannelStatusActive,
-        },
-        {
-            Code:       "permata_va",
-            Name:       "Permata Virtual Account",
-            Type:       models.ChannelTypeVA,
-            Provider:   "midtrans",
-            FeeFlat:    4000,
-            FeePercent: 0,
-            MinAmount:  10000,
-            MaxAmount:  50000000,
-            Status:     models.ChannelStatusActive,
-        },
+			Code:       "bri_va",
+			Name:       "BRI Virtual Account",
+			Type:       models.ChannelTypeVA,
+			Provider:   "midtrans",
+			FeeFlat:    4000,
+			FeePercent: 0,
+			MinAmount:  10000,
+			MaxAmount:  50000000,
+			Status:     models.ChannelStatusActive,
+		},
+		{
+			Code:       "echannel",
+			Name:       "Mandiri Bill Payment",
+			Type:       models.ChannelTypeVA,
+			Provider:   "midtrans",
+			FeeFlat:    4000,
+			FeePercent: 0,
+			MinAmount:  10000,
+			MaxAmount:  50000000,
+			Status:     models.ChannelStatusActive,
+		},
+		{
+			Code:       "permata_va",
+			Name:       "Permata Virtual Account",
+			Type:       models.ChannelTypeVA,
+			Provider:   "midtrans",
+			FeeFlat:    4000,
+			FeePercent: 0,
+			MinAmount:  10000,
+			MaxAmount:  50000000,
+			Status:     models.ChannelStatusActive,
+		},
 	}
 
 	if err := db.Create(&channels).Error; err != nil {
@@ -209,7 +273,7 @@ func SeedDatabase(db *gorm.DB) error {
 	products := []models.ProductItem{
 		{
 			Name:        "UC PUBG Mobile",
-			SKU:        "uc-pubg-mobile",
+			SKU:         "uc-pubg-mobile",
 			Description: "Top-up UC PUBG Mobile",
 			Price:       10000,
 			Status:      models.ProductStatusActive,
@@ -217,7 +281,7 @@ func SeedDatabase(db *gorm.DB) error {
 		},
 		{
 			Name:        "Genesis Crystal Genshin Impact",
-			SKU:        "genesis-crystal-genshin-impact",
+			SKU:         "genesis-crystal-genshin-impact",
 			Description: "Top-up Genesis Crystal Genshin Impact",
 			Price:       10000,
 			Status:      models.ProductStatusActive,

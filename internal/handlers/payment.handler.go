@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 	"topup-api/internal/dto/request"
 	"topup-api/internal/services"
@@ -83,68 +82,20 @@ func (h *PaymentHandler) GetChannelsGroup(c *gin.Context) {
 }
 
 func (h *PaymentHandler) CalculateFee(c *gin.Context) {
-	channelCode := c.Param("code")
-	amount := c.Param("amount")
-
-	amountFloat, err := strconv.ParseFloat(amount, 64)
-	if err != nil {
-		utils.InternalError(c, err.Error())
-		return
-	}
-
-	fee, err := h.paymentService.CalculateFee(c.Request.Context(), channelCode, amountFloat)
-	if err != nil {
-		utils.InternalError(c, err.Error())
-		return
-	}
-
-	utils.Success(c, fee)
-}
-
-// HandleCallback godoc
-// @Summary Payment callback
-// @Description Handle payment callback from gateway
-// @Tags Webhooks
-// @Accept json
-// @Produce json
-// @Param request body request.PaymentCallbackRequest true "Callback data"
-// @Success 200 {object} map[string]string
-// @Failure 401 {object} utils.ErrorResponse
-// @Router /webhook/payment/callback [post]
-func (h *PaymentHandler) HandleCallback(c *gin.Context) {
-	var req request.PaymentCallbackRequest
+	var req request.CalculateFee
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		// Log the error but return OK to prevent retries
-		c.JSON(http.StatusOK, gin.H{
-			"status":  "ERROR",
-			"message": "Invalid request body",
-		})
-		return
-	}
+        utils.InternalError(c, "Invalid request body: "+err.Error())
+        return
+    }
 
-	err := h.transactionService.HandlePaymentCallback(c.Request.Context(), &request.PaymentCallbackRequest{
-		MerchantRef:   req.MerchantRef,
-		PaymentRef:    req.PaymentRef,
-		InvoiceNumber: req.InvoiceNumber,
-		Status:        req.Status,
-		Amount:        req.Amount,
-		PaidAt:        req.PaidAt,
-		Signature:     req.Signature,
-	})
+	fee, err := h.paymentService.CalculateFee(c.Request.Context(), req.Code, req.Amount)
+    if err != nil {
+        utils.InternalError(c, err.Error())
+        return
+    }
 
-	if err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"status":  "ERROR",
-			"message": err.Error(),
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"status":  "OK",
-		"message": "Callback processed successfully",
-	})
+	utils.Success(c, fee)
 }
 
 // HandleNotification godoc

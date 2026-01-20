@@ -28,7 +28,7 @@ type AuthService interface {
 	GetProfile(ctx context.Context, userID uuid.UUID) (*response.UserResponse, error)
 	UpdateProfile(ctx context.Context, userID uuid.UUID, req *request.UpdateProfileRequest) (*response.UserResponse, error)
 	ChangePassword(ctx context.Context, userID uuid.UUID, req *request.ChangePasswordRequest) error
-	Logout(userID uuid.UUID) error
+	Logout(ctx context.Context, userID uuid.UUID) error
 	ForgotPassword(ctx context.Context, email string) error
 }
 
@@ -161,23 +161,24 @@ func (s *authService) ChangePassword(ctx context.Context, userID uuid.UUID, req 
 	return s.userRepo.Update(ctx, user)
 }
 
-func (s *authService) Logout(userID uuid.UUID) error {
-	// In a real implementation, you might want to:
-	// 1. Invalidate refresh tokens
-	// 2. Add token to blacklist
-	// 3. Clear session data
+func (s *authService) Logout(ctx context.Context, userID uuid.UUID) error {
+	_, err := s.userRepo.FindById(ctx, userID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+
 	return nil
 }
 
 func (s *authService) generateTokens(user *models.User) (*response.AuthResponse, error) {
 	// Generate access token (15 minutes)
-	accessToken, err := jwt.GenerateToken(user.ID, user.Email, s.jwtSecret, 15*time.Minute)
+	accessToken, err := jwt.GenerateToken(user.ID, user.Email, string(user.Role), s.jwtSecret, 15*time.Minute)
 	if err != nil {
 		return nil, errors.New("failed to generate access token")
 	}
 
 	// Generate refresh token (7 days)
-	refreshToken, err := jwt.GenerateToken(user.ID, user.Email, s.jwtSecret, 7*24*time.Hour)
+	refreshToken, err := jwt.GenerateToken(user.ID, user.Email, string(user.Role), s.jwtSecret, 7*24*time.Hour)
 	if err != nil {
 		return nil, errors.New("failed to generate refresh token")
 	}
@@ -199,7 +200,7 @@ func (s *authService) ForgotPassword(ctx context.Context, email string) error {
 	}
 
 	// Generate reset token (simplified - in real app, store in DB with expiry)
-	resetToken, err := jwt.GenerateToken(user.ID, user.Email, s.jwtSecret, 1*time.Hour)
+	resetToken, err := jwt.GenerateToken(user.ID, user.Email, string(user.Role), s.jwtSecret, 1*time.Hour)
 	if err != nil {
 		return err
 	}

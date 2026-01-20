@@ -96,7 +96,15 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 // @Success 200 {object} utils.PaginatedResponse
 // @Router /transactions [get]
 func (h *TransactionHandler) GetUserTransactions(c *gin.Context) {
-	userID := c.GetString("user_id")
+	userUUID, ok := middlewares.GetUserID(c)
+	if !ok {
+		c.JSON(401, utils.ErrorResponse{
+			Success: false,
+			Error:   "Unauthorized: Invalid User Context",
+			Code:    "UNAUTHORIZED",
+		})
+		return
+	}
 
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
@@ -117,20 +125,20 @@ func (h *TransactionHandler) GetUserTransactions(c *gin.Context) {
 		return
 	}
 
-	userUUID, _ := uuid.Parse(userID)
-
-	transactions, err := h.transactionService.GetUserTransactions(c.Request.Context(), userUUID, &request.TransactionFilterRequest{
+	transactions, total, err := h.transactionService.GetUserTransactions(c.Request.Context(), userUUID, &request.TransactionFilterRequest{
 		StartDate: c.Query("start_date"),
 		EndDate:   c.Query("end_date"),
 		Page:      page,
 		Limit:     limit,
+		Status:    c.Query("status"),
 	})
+
 	if err != nil {
 		utils.InternalError(c, err.Error())
 		return
 	}
 
-	utils.Paginated(c, transactions, page, limit, int64(transactions.Pagination.TotalPages))
+	utils.Paginated(c, transactions, page, limit, total)
 }
 
 // CheckStatus godoc
@@ -167,6 +175,7 @@ func (h *TransactionHandler) GetTransactionByInvoice(c *gin.Context) {
 	transaction, err := h.transactionService.GetTransactionByInvoice(c.Request.Context(), invoice)
 	if err != nil {
 		utils.InternalError(c, err.Error())
+		return
 	}
 
 	utils.Success(c, transaction)

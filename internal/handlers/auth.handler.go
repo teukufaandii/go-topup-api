@@ -1,14 +1,13 @@
 package handlers
 
 import (
-	"log"
 	"topup-api/internal/dto/request"
+	"topup-api/internal/middlewares"
 	"topup-api/internal/services"
 	"topup-api/pkg/utils"
 	"topup-api/pkg/validator"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 type AuthHandler struct {
@@ -131,16 +130,17 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 // @Failure 401 {object} utils.ErrorResponse
 // @Router /me [get]
 func (h *AuthHandler) GetProfile(c *gin.Context) {
-	userIDStr := c.GetString("user_id")
-	log.Printf("GetProfile: userIDStr = %q", userIDStr)
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		log.Printf("GetProfile: uuid.Parse error: %v", err)
-		utils.BadRequest(c, "Invalid user ID")
+	userUUID, ok := middlewares.GetUserID(c)
+	if !ok {
+		c.JSON(401, utils.ErrorResponse{
+			Success: false,
+			Error:   "Unauthorized: Invalid User Context",
+			Code:    "UNAUTHORIZED",
+		})
 		return
 	}
 
-	user, err := h.authService.GetProfile(c.Request.Context(), userID)
+	user, err := h.authService.GetProfile(c.Request.Context(), userUUID)
 	if err != nil {
 		utils.NotFound(c, "User not found")
 		return
@@ -161,10 +161,13 @@ func (h *AuthHandler) GetProfile(c *gin.Context) {
 // @Failure 400 {object} utils.ErrorResponse
 // @Router /me [put]
 func (h *AuthHandler) UpdateProfile(c *gin.Context) {
-	userIDStr := c.GetString("user_id")
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		utils.BadRequest(c, "Invalid user ID")
+	userUUID, ok := middlewares.GetUserID(c)
+	if !ok {
+		c.JSON(401, utils.ErrorResponse{
+			Success: false,
+			Error:   "Unauthorized: Invalid User Context",
+			Code:    "UNAUTHORIZED",
+		})
 		return
 	}
 
@@ -174,7 +177,7 @@ func (h *AuthHandler) UpdateProfile(c *gin.Context) {
 		return
 	}
 
-	user, err := h.authService.UpdateProfile(c.Request.Context(), userID, &req)
+	user, err := h.authService.UpdateProfile(c.Request.Context(), userUUID, &req)
 	if err != nil {
 		utils.InternalError(c, err.Error())
 		return
@@ -195,10 +198,13 @@ func (h *AuthHandler) UpdateProfile(c *gin.Context) {
 // @Failure 400 {object} utils.ErrorResponse
 // @Router /auth/change-password [post]
 func (h *AuthHandler) ChangePassword(c *gin.Context) {
-	userIDStr := c.GetString("user_id")
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		utils.BadRequest(c, "Invalid user ID")
+	userUUID, ok := middlewares.GetUserID(c)
+	if !ok {
+		c.JSON(401, utils.ErrorResponse{
+			Success: false,
+			Error:   "Unauthorized: Invalid User Context",
+			Code:    "UNAUTHORIZED",
+		})
 		return
 	}
 
@@ -213,7 +219,7 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	if err := h.authService.ChangePassword(c.Request.Context(), userID, &req); err != nil {
+	if err := h.authService.ChangePassword(c.Request.Context(), userUUID, &req); err != nil {
 		if err == services.ErrUserNotFound {
 			utils.NotFound(c, "User not found")
 			return
@@ -237,14 +243,17 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 // @Success 200 {object} utils.SuccessResponse
 // @Router /auth/logout [post]
 func (h *AuthHandler) Logout(c *gin.Context) {
-	userIDStr := c.GetString("user_id")
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		utils.BadRequest(c, "Invalid user ID")
+	userUUID, ok := middlewares.GetUserID(c)
+	if !ok {
+		c.JSON(401, utils.ErrorResponse{
+			Success: false,
+			Error:   "Unauthorized: Invalid User Context",
+			Code:    "UNAUTHORIZED",
+		})
 		return
 	}
 
-	if err := h.authService.Logout(userID); err != nil {
+	if err := h.authService.Logout(c.Request.Context(), userUUID); err != nil {
 		utils.InternalError(c, err.Error())
 		return
 	}

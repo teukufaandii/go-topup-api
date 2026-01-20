@@ -28,7 +28,7 @@ var (
 type TransactionService interface {
 	CreateOrder(ctx context.Context, userID uuid.UUID, req *request.CreateTransactionRequest) (*response.TransactionResponse, error)
 	GetTransactionByInvoice(ctx context.Context, invoice string) (*response.TransactionResponse, error)
-	GetUserTransactions(ctx context.Context, userID uuid.UUID, filter *request.TransactionFilterRequest) (*response.PaginatedResponse, error)
+	GetUserTransactions(ctx context.Context, userID uuid.UUID, filter *request.TransactionFilterRequest) ([]response.TransactionResponse, int64, error)
 	CancelTransaction(ctx context.Context, userID, transactionID uuid.UUID) error
 	GetTransactionStats(ctx context.Context, userID uuid.UUID) (*response.TransactionStatsResponse, error)
 	HandlePaymentCallback(ctx context.Context, req *request.PaymentCallbackRequest) error
@@ -180,20 +180,17 @@ func (s *transactionService) GetTransactionByInvoice(ctx context.Context, invoic
 	return response.ToTransactionResponse(transaction), nil
 }
 
-func (s *transactionService) GetUserTransactions(ctx context.Context, userID uuid.UUID, filter *request.TransactionFilterRequest) (*response.PaginatedResponse, error) {
-	page := filter.Page
-	if page < 1 {
-		page = 1
+func (s *transactionService) GetUserTransactions(ctx context.Context, userID uuid.UUID, filter *request.TransactionFilterRequest) ([]response.TransactionResponse, int64, error) {
+	if filter.Page < 1 {
+		filter.Page = 1
 	}
-
-	limit := filter.Limit
-	if limit < 1 || limit > 100 {
-		limit = 10
+	if filter.Limit < 1 || filter.Limit > 100 {
+		filter.Limit = 10
 	}
 
 	transactions, total, err := s.transactionRepo.FindByUserIDWithFilter(ctx, userID, filter)
 	if err != nil {
-		return nil, errors.New("failed to fetch transactions")
+		return nil, 0, errors.New("failed to fetch transactions")
 	}
 
 	var responses []response.TransactionResponse
@@ -201,7 +198,7 @@ func (s *transactionService) GetUserTransactions(ctx context.Context, userID uui
 		responses = append(responses, *response.ToTransactionResponse(&tx))
 	}
 
-	return response.NewPaginatedResponse(responses, page, limit, total), nil
+	return responses, total, nil
 }
 
 func (s *transactionService) CancelTransaction(ctx context.Context, userID, transactionID uuid.UUID) error {
@@ -244,7 +241,6 @@ func (s *transactionService) HandlePaymentCallback(ctx context.Context, req *req
 		return ErrTransactionNotFound
 	}
 
-	// Idempotency check
 	if transaction.IsFinal() {
 		return nil
 	}
@@ -255,6 +251,12 @@ func (s *transactionService) HandlePaymentCallback(ctx context.Context, req *req
 			transaction.Status = models.TransactionStatusPaid
 			transaction.PaidAt = &req.PaidAt
 			transaction.PaymentReference = req.PaymentRef
+
+			if transaction.GameID != uuid.Nil {
+				if err := s.gameRepo.IncrementTotalSold(ctx, transaction.GameID); err != nil {
+					fmt.Printf("Failed to update game total sold: %v\n", err)
+				}
+			}
 
 			go s.processTopUp(ctx, transaction)
 
@@ -274,7 +276,6 @@ func (s *transactionService) CheckPaymentStatus(ctx context.Context, transaction
 		return nil, ErrTransactionNotFound
 	}
 
-	// If still pending, check with payment gateway
 	if transaction.IsPending() {
 		status, err := s.paymentGateway.CheckStatus(ctx, transaction.PaymentReference)
 		if err == nil && status.TransactionStatus == "PAID" {
@@ -290,27 +291,15 @@ func (s *transactionService) CheckPaymentStatus(ctx context.Context, transaction
 }
 
 func (s *transactionService) processTopUp(ctx context.Context, transaction *models.Transaction) {
-	// Update to processing
 	transaction.Status = models.TransactionStatusProcess
 	s.transactionRepo.Update(ctx, transaction)
 
-	// TODO: Call game provider API to deliver the item
-	// For now, simulate success
 	time.Sleep(2 * time.Second)
 
 	now := time.Now()
 	transaction.Status = models.TransactionStatusSuccess
 	transaction.CompletedAt = &now
 	s.transactionRepo.Update(ctx, transaction)
-}
-
-func toTransactionDetailResponse(tx *models.Transaction) *response.TransactionDetailResponse {
-	return &response.TransactionDetailResponse{
-		TransactionResponse: *response.ToTransactionResponse(tx),
-		Product:             *response.ToProductResponse(&tx.ProductItem),
-		Game:                *response.ToGameResponse(&tx.Game),
-		PaymentChannel:      *response.ToPaymentChannelResponse(&tx.PaymentChannel),
-	}
 }
 
 func (s *transactionService) GetPaymentGateway() payment.Gateway {

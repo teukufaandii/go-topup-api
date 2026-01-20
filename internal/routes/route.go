@@ -10,6 +10,7 @@ import (
 
 func SetupRouter(
 	authHandler *handlers.AuthHandler,
+	adminHandler *handlers.AdminHandler,
 	gameHandler *handlers.GameHandler,
 	ProductHandler *handlers.ProductHandler,
 	transactionHandler *handlers.TransactionHandler,
@@ -42,6 +43,14 @@ func SetupRouter(
 				authProtected.POST("/change-password", authHandler.ChangePassword)
 				authProtected.POST("/logout", authHandler.Logout)
 			}
+		}
+
+		admin := v1.Group("/admin")
+		admin.Use(middlewares.AdminAuthMiddleware(jwtSecret))
+		{
+			admin.POST("/games", adminHandler.AddGame)
+			admin.PUT("/games", adminHandler.UpdateGame)
+			admin.DELETE("/games/:id", adminHandler.DeleteGame)
 		}
 
 		games := v1.Group("/games")

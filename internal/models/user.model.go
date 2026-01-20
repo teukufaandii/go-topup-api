@@ -47,3 +47,7 @@ func (u *User) BeforeCreate(ctx *gorm.DB) error {
 	}
 	return nil
 }
+
+func (u *User) IsAdmin() bool {
+	return u.Role == UserRoleAdmin
+}

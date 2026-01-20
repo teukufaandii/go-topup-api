@@ -77,13 +77,34 @@ func (r *TransactionRepository) FindByIdAndTxId(
 }
 
 func (r *TransactionRepository) FindByUserIDWithFilter(ctx context.Context, userID uuid.UUID, filter *request.TransactionFilterRequest) ([]models.Transaction, int64, error) {
-	var transactions []models.Transaction
-	err := r.db.WithContext(ctx).
-		Preload("ProductItem").
-		Preload("PaymentChannel").
-		Where("user_id = ? AND status = ?", userID, filter.Status).
-		Find(&transactions).Error
-	return transactions, int64(len(transactions)), err
+    var transactions []models.Transaction
+    var total int64
+
+    query := r.db.WithContext(ctx).Model(&models.Transaction{}).Where("user_id = ?", userID)
+
+    if filter.Status != "" {
+        query = query.Where("status = ?", filter.Status)
+    }
+
+    if filter.StartDate != "" && filter.EndDate != "" {
+        query = query.Where("created_at BETWEEN ? AND ?", filter.StartDate, filter.EndDate)
+    }
+
+    if err := query.Count(&total).Error; err != nil {
+        return nil, 0, err
+    }
+
+    offset := (filter.Page - 1) * filter.Limit
+    
+    err := query.
+        Preload("ProductItem").
+        Preload("PaymentChannel").
+        Order("created_at DESC").
+        Limit(filter.Limit).
+        Offset(offset).
+        Find(&transactions).Error
+
+    return transactions, total, err
 }
 
 func (r *TransactionRepository) UpdateStatus(

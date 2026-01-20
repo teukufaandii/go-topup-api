@@ -1,11 +1,9 @@
 package models
 
 import (
-	"fmt"
-	"time"
-
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"time"
 )
 
 type BaseModel struct {
@@ -16,12 +14,10 @@ type BaseModel struct {
 }
 
 func (b *BaseModel) BeforeCreate(tx *gorm.DB) error {
-    fmt.Println(">>> DEBUG: Hook BeforeCreate terpanggil!") // Cek terminal
-    if b.ID == uuid.Nil {
-        b.ID = uuid.New()
-        fmt.Println(">>> DEBUG: UUID Baru dibuat:", b.ID)
-    }
-    return nil
+	if b.ID == uuid.Nil {
+		b.ID = uuid.New()
+	}
+	return nil
 }
 
 type Table interface {

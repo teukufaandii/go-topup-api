@@ -5,6 +5,7 @@ import (
 	"errors"
 	"topup-api/internal/models"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -29,32 +30,54 @@ func (r *GameRepository) FindByCode(ctx context.Context, code string) (*models.G
 	return &game, err
 }
 
-func (r *GameRepository) FindAllActive(ctx context.Context) ([]models.Game, error) {
+func (r *GameRepository) FindAllActive(ctx context.Context, page, limit int) ([]models.Game, int64, error) {
 	var games []models.Game
-	err := r.db.WithContext(ctx).Where("status = 'active'").Order("name ASC").First(&games).Error
-	return games, err
+	var total int64
+
+	query := r.db.WithContext(ctx).Model(&models.Game{}).Where("status = ?", "active")
+
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	offset := (page - 1) * limit
+
+	err := query.
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&games).Error
+
+	return games, total, err
 }
 
 func (r *GameRepository) FindWithProducts(ctx context.Context, code string) (*models.Game, error) {
-    var game models.Game
-    err := r.db.WithContext(ctx).
-        Preload("ProductItems", "status = 'active'").
-        Where("code = ? AND status = 'active'", code).
-        First(&game).Error
-    if errors.Is(err, gorm.ErrRecordNotFound) {
-        return nil, ErrNotFound
-    }
-    return &game, err
+	var game models.Game
+	err := r.db.WithContext(ctx).
+		Preload("ProductItems", "status = 'active'").
+		Where("code = ? AND status = 'active'", code).
+		First(&game).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &game, err
 }
 
 func (r *GameRepository) Search(ctx context.Context, query string) ([]models.Game, error) {
-    var games []models.Game
-    searchQuery := "%" + query + "%"
-    err := r.db.WithContext(ctx).
-        Where("status = 'active' AND (name ILIKE ? OR publisher ILIKE ?)", searchQuery, searchQuery).
-        Order("name ASC").
-        Find(&games).Error
-    return games, err
+	var games []models.Game
+	searchQuery := "%" + query + "%"
+	err := r.db.WithContext(ctx).
+		Where("status = 'active' AND (name ILIKE ? OR publisher ILIKE ?)", searchQuery, searchQuery).
+		Order("name ASC").
+		Find(&games).Error
+	return games, err
+}
+
+func (r *GameRepository) IncrementTotalSold(ctx context.Context, gameID uuid.UUID) error {
+	return r.db.WithContext(ctx).
+		Model(&models.Game{}).
+		Where("id = ?", gameID).
+		Update("total_sold", gorm.Expr("total_sold + 1")).Error
 }
 
 func (r *GameRepository) FindByPopular(ctx context.Context, limit int) ([]models.Game, error) {
@@ -74,4 +97,21 @@ func (r *GameRepository) FindByCategory(ctx context.Context, category string, pa
 		Order("name ASC").
 		Find(&games).Error
 	return games, err
+}
+
+func (r *GameRepository) Update(ctx context.Context, game *models.Game) error {
+	return r.db.WithContext(ctx).Save(game).Error
+}
+
+func (r *GameRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Delete(&models.Game{}, id).Error
+}
+
+func (r *GameRepository) FindById(ctx context.Context, id uuid.UUID) (*models.Game, error) {
+	var game models.Game
+	err := r.db.WithContext(ctx).First(&game, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &game, err
 }

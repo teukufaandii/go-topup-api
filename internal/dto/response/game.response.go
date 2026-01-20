@@ -7,7 +7,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// GameResponse represents game data in API response
 type GameResponse struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
@@ -17,27 +16,31 @@ type GameResponse struct {
 	Description string    `json:"description"`
 	IconURL     string    `json:"icon_url"`
 	BannerURL   string    `json:"banner_url"`
+	TotalSold   int       `json:"total_sold"`
 	Status      string    `json:"status"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// GameDetailResponse represents detailed game with products
 type GameDetailResponse struct {
 	GameResponse
 	InputFields []GameInputField  `json:"input_fields"`
 	Products    []ProductResponse `json:"products"`
 }
 
-// GameInputField represents required input for top-up
 type GameInputField struct {
-	Name        string `json:"name"`
-	Label       string `json:"label"`
-	Type        string `json:"type"`
-	Placeholder string `json:"placeholder"`
-	Required    bool   `json:"required"`
+	Name        string             `json:"name"`
+	Label       string             `json:"label"`
+	Type        string             `json:"type"`
+	Placeholder string             `json:"placeholder"`
+	Required    bool               `json:"required"`
+	Options     []InputFieldOption `json:"options,omitempty"`
 }
 
-// ToGameResponse converts Game model to GameResponse
+type InputFieldOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
 func ToGameResponse(game *models.Game) *GameResponse {
 	return &GameResponse{
 		ID:          game.ID,
@@ -49,25 +52,47 @@ func ToGameResponse(game *models.Game) *GameResponse {
 		IconURL:     game.IconURL,
 		BannerURL:   game.BannerURL,
 		Status:      string(game.Status),
+		TotalSold:   game.TotalSold,
 		CreatedAt:   game.CreatedAt,
 	}
 }
 
-// ToGameDetailResponse converts Game with products
 func ToGameDetailResponse(game *models.Game, products []models.ProductItem) *GameDetailResponse {
 	resp := &GameDetailResponse{
 		GameResponse: *ToGameResponse(game),
 		Products:     make([]ProductResponse, 0, len(products)),
+		InputFields:  make([]GameInputField, 0, len(game.InputFields)),
 	}
 
 	for _, p := range products {
 		resp.Products = append(resp.Products, *ToProductResponse(&p))
 	}
 
+	for _, field := range game.InputFields {
+		var options []InputFieldOption
+		if len(field.Options) > 0 {
+			options = make([]InputFieldOption, 0, len(field.Options))
+			for _, opt := range field.Options {
+				options = append(options, InputFieldOption{
+					Value: opt.Value,
+					Label: opt.Label,
+				})
+			}
+		}
+
+		resp.InputFields = append(resp.InputFields, GameInputField{
+			Name:        field.Name,
+			Label:       field.Label,
+			Type:        field.Type,
+			Placeholder: field.Placeholder,
+			Required:    field.Required,
+			Options:     options,
+		})
+	}
+
 	return resp
 }
 
-// ProductResponse represents product item in API response
 type ProductResponse struct {
 	ID              uuid.UUID `json:"id"`
 	GameID          uuid.UUID `json:"game_id"`
@@ -81,7 +106,6 @@ type ProductResponse struct {
 	Status          string    `json:"status"`
 }
 
-// ToProductResponse converts ProductItem model to response
 func ToProductResponse(p *models.ProductItem) *ProductResponse {
 	resp := &ProductResponse{
 		ID:            p.ID,
