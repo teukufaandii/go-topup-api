@@ -49,7 +49,7 @@ func SetupRouter(
 		admin.Use(middlewares.AdminAuthMiddleware(jwtSecret))
 		{
 			admin.POST("/games", adminHandler.AddGame)
-			admin.PUT("/games", adminHandler.UpdateGame)
+			admin.PUT("/games/:id", adminHandler.UpdateGame)
 			admin.DELETE("/games/:id", adminHandler.DeleteGame)
 		}
 
