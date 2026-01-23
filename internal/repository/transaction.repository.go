@@ -27,6 +27,7 @@ func (r *TransactionRepository) FindByInvoice(ctx context.Context, invoice strin
 	var tx models.Transaction
 	err := r.db.WithContext(ctx).
 		Preload("ProductItem").
+		Preload("ProductItem.Game").
 		Preload("PaymentChannel").
 		Where("invoice_number = ?", invoice).
 		First(&tx).Error
@@ -40,6 +41,7 @@ func (r *TransactionRepository) FindByUserId(ctx context.Context, userID uuid.UU
 	var transactions []models.Transaction
 	err := r.db.WithContext(ctx).
 		Preload("ProductItem").
+		Preload("ProductItem.Game").
 		Preload("PaymentChannel").
 		Where("user_id = ?", userID).
 		Order("created_at DESC").
@@ -77,34 +79,35 @@ func (r *TransactionRepository) FindByIdAndTxId(
 }
 
 func (r *TransactionRepository) FindByUserIDWithFilter(ctx context.Context, userID uuid.UUID, filter *request.TransactionFilterRequest) ([]models.Transaction, int64, error) {
-    var transactions []models.Transaction
-    var total int64
+	var transactions []models.Transaction
+	var total int64
 
-    query := r.db.WithContext(ctx).Model(&models.Transaction{}).Where("user_id = ?", userID)
+	query := r.db.WithContext(ctx).Model(&models.Transaction{}).Where("user_id = ?", userID)
 
-    if filter.Status != "" {
-        query = query.Where("status = ?", filter.Status)
-    }
+	if filter.Status != "" {
+		query = query.Where("status = ?", filter.Status)
+	}
 
-    if filter.StartDate != "" && filter.EndDate != "" {
-        query = query.Where("created_at BETWEEN ? AND ?", filter.StartDate, filter.EndDate)
-    }
+	if filter.StartDate != "" && filter.EndDate != "" {
+		query = query.Where("created_at BETWEEN ? AND ?", filter.StartDate, filter.EndDate)
+	}
 
-    if err := query.Count(&total).Error; err != nil {
-        return nil, 0, err
-    }
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
 
-    offset := (filter.Page - 1) * filter.Limit
-    
-    err := query.
-        Preload("ProductItem").
-        Preload("PaymentChannel").
-        Order("created_at DESC").
-        Limit(filter.Limit).
-        Offset(offset).
-        Find(&transactions).Error
+	offset := (filter.Page - 1) * filter.Limit
 
-    return transactions, total, err
+	err := query.
+		Preload("ProductItem").
+		Preload("ProductItem.Game").
+		Preload("PaymentChannel").
+		Order("created_at DESC").
+		Limit(filter.Limit).
+		Offset(offset).
+		Find(&transactions).Error
+
+	return transactions, total, err
 }
 
 func (r *TransactionRepository) UpdateStatus(
@@ -146,6 +149,44 @@ func (r *TransactionRepository) GetStatsByUser(ctx context.Context, userID uuid.
 		Scan(&stats).Error
 
 	return &stats, err
+}
+
+func (r *TransactionRepository) GetDashboardStats(ctx context.Context) (*TransactionDashboardStats, error) {
+	var stats TransactionDashboardStats
+
+	err := r.db.WithContext(ctx).Model(&models.Transaction{}).
+		Select(`
+            COUNT(*) as total_transactions,
+            COALESCE(SUM(CASE WHEN status = 'success' THEN total_amount ELSE 0 END), 0) as total_revenue,
+            COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending_transactions
+        `).
+		Scan(&stats).Error
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &stats, nil
+}
+
+func (r *TransactionRepository) GetAllTransactions(ctx context.Context) ([]models.Transaction, error) {
+	var transactions []models.Transaction
+
+	err := r.db.WithContext(ctx).
+		Preload("ProductItem").
+		Preload("ProductItem.Game").
+		Preload("PaymentChannel").
+		Preload("User").
+		Order("created_at DESC").
+		Find(&transactions).Error
+
+	return transactions, err
+}
+
+type TransactionDashboardStats struct {
+	TotalTransactions   int64   `gorm:"column:total_transactions"`
+	TotalRevenue        float64 `gorm:"column:total_revenue"`
+	PendingTransactions int64   `gorm:"column:pending_transactions"`
 }
 
 type TransactionStats struct {

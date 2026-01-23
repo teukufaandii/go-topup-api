@@ -14,11 +14,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// Custom errors
 var (
 	ErrEmailExists        = errors.New("email already registered")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrUserNotFound       = errors.New("user not found")
+	ErrRoleNotFound       = errors.New("default role not found")
 )
 
 type AuthService interface {
@@ -28,86 +28,96 @@ type AuthService interface {
 	GetProfile(ctx context.Context, userID uuid.UUID) (*response.UserResponse, error)
 	UpdateProfile(ctx context.Context, userID uuid.UUID, req *request.UpdateProfileRequest) (*response.UserResponse, error)
 	ChangePassword(ctx context.Context, userID uuid.UUID, req *request.ChangePasswordRequest) error
-	Logout(ctx context.Context, userID uuid.UUID) error
+	Logout(ctx context.Context, userID uuid.UUID, refreshToken string) error
 	ForgotPassword(ctx context.Context, email string) error
+	FetchMyRole(ctx context.Context, userID uuid.UUID) (*response.RoleResponse, error)
 }
 
 type authService struct {
 	userRepo  repository.UserRepository
+	tokenRepo repository.TokenRepository
 	jwtSecret string
 }
 
-func NewAuthService(userRepo repository.UserRepository, jwtSecret string) AuthService {
+func NewAuthService(userRepo repository.UserRepository, tokenRepo repository.TokenRepository, jwtSecret string) AuthService {
 	return &authService{
 		userRepo:  userRepo,
+		tokenRepo: tokenRepo,
 		jwtSecret: jwtSecret,
 	}
 }
 
 func (s *authService) Register(ctx context.Context, req *request.RegisterRequest) (*response.AuthResponse, error) {
-	existingUser, _ := s.userRepo.FindByEmail(ctx, req.Email)
-	if existingUser != nil {
+	exists, _ := s.userRepo.ExistsByEmail(ctx, req.Email)
+	if exists {
 		return nil, ErrEmailExists
 	}
 
-	// Hash password
+	role, err := s.userRepo.FindRoleByCode(ctx, "user")
+	if err != nil {
+		return nil, ErrRoleNotFound
+	}
+
 	hashedPassword, err := utils.HashPassword(req.Password)
 	if err != nil {
 		return nil, errors.New("failed to hash password")
 	}
 
-	// Create user
 	user := &models.User{
 		Name:     req.FullName,
 		Email:    req.Email,
 		Phone:    req.Phone,
 		Password: hashedPassword,
 		Status:   models.UserStatusActive,
+		RoleID:   role.ID,
+		Role:     *role,
 	}
 
 	if err := s.userRepo.Create(ctx, user); err != nil {
 		return nil, errors.New("failed to create user")
 	}
 
-	return s.generateTokens(user)
+	return s.generateTokens(ctx, user)
 }
 
 func (s *authService) Login(ctx context.Context, req *request.LoginRequest) (*response.AuthResponse, error) {
-	// Find user by email
 	user, err := s.userRepo.FindByEmail(ctx, req.Email)
 	if err != nil {
 		return nil, ErrInvalidCredentials
 	}
 
-	// Check user status
 	if user.Status != models.UserStatusActive {
 		return nil, errors.New("account is not active")
 	}
 
-	// Verify password
 	if !utils.CheckPassword(req.Password, user.Password) {
 		return nil, ErrInvalidCredentials
 	}
 
-	// Generate tokens
-	return s.generateTokens(user)
+	return s.generateTokens(ctx, user)
 }
 
 func (s *authService) RefreshToken(ctx context.Context, refreshToken string) (*response.AuthResponse, error) {
-	// Validate refresh token
 	claims, err := jwt.ValidateToken(refreshToken, s.jwtSecret)
 	if err != nil {
 		return nil, errors.New("invalid refresh token")
 	}
 
-	// Get user
+	exists, err := s.tokenRepo.ExistByToken(ctx, refreshToken)
+    if err != nil || !exists {
+        return nil, errors.New("token has been revoked or invalid")
+    }
+
 	user, err := s.userRepo.FindById(ctx, claims.UserID)
 	if err != nil {
 		return nil, errors.New("user not found")
 	}
 
-	// Generate new tokens
-	return s.generateTokens(user)
+	if user.Status != models.UserStatusActive {
+		return nil, errors.New("account is not active")
+	}
+
+	return s.generateTokens(ctx, user)
 }
 
 func (s *authService) GetProfile(ctx context.Context, userID uuid.UUID) (*response.UserResponse, error) {
@@ -125,7 +135,6 @@ func (s *authService) UpdateProfile(ctx context.Context, userID uuid.UUID, req *
 		return nil, ErrUserNotFound
 	}
 
-	// Update fields
 	if req.FullName != "" {
 		user.Name = req.FullName
 	}
@@ -146,12 +155,10 @@ func (s *authService) ChangePassword(ctx context.Context, userID uuid.UUID, req 
 		return ErrUserNotFound
 	}
 
-	// Verify old password
 	if !utils.CheckPassword(req.CurrentPassword, user.Password) {
 		return errors.New("incorrect current password")
 	}
 
-	// Hash new password
 	hashedPassword, err := utils.HashPassword(req.NewPassword)
 	if err != nil {
 		return errors.New("failed to hash password")
@@ -161,26 +168,37 @@ func (s *authService) ChangePassword(ctx context.Context, userID uuid.UUID, req 
 	return s.userRepo.Update(ctx, user)
 }
 
-func (s *authService) Logout(ctx context.Context, userID uuid.UUID) error {
-	_, err := s.userRepo.FindById(ctx, userID)
-	if err != nil {
-		return ErrUserNotFound
-	}
+func (s *authService) Logout(ctx context.Context, userID uuid.UUID, refreshToken string) error {
+	err := s.tokenRepo.DeleteByToken(ctx, refreshToken)
+    if err != nil {
+        return errors.New("failed to logout")
+    }
+    return nil
+}
 
+func (s *authService) ForgotPassword(ctx context.Context, email string) error {
 	return nil
 }
 
-func (s *authService) generateTokens(user *models.User) (*response.AuthResponse, error) {
-	// Generate access token (15 minutes)
-	accessToken, err := jwt.GenerateToken(user.ID, user.Email, string(user.Role), s.jwtSecret, 15*time.Minute)
+func (s *authService) generateTokens(ctx context.Context, user *models.User) (*response.AuthResponse, error) {
+	accessToken, err := jwt.GenerateToken(user.ID, user.Email, user.Role.Code, s.jwtSecret, 15*time.Minute)
 	if err != nil {
 		return nil, errors.New("failed to generate access token")
 	}
 
-	// Generate refresh token (7 days)
-	refreshToken, err := jwt.GenerateToken(user.ID, user.Email, string(user.Role), s.jwtSecret, 7*24*time.Hour)
+	refreshToken, err := jwt.GenerateToken(user.ID, user.Email, user.Role.Code, s.jwtSecret, 7*24*time.Hour)
 	if err != nil {
 		return nil, errors.New("failed to generate refresh token")
+	}
+
+	userToken := &models.UserToken{
+		UserID:       user.ID,
+		RefreshToken: refreshToken,
+		ExpiresAt:    time.Now().Add(7 * 24 * time.Hour),
+	}
+
+	if err := s.tokenRepo.Create(ctx, userToken); err != nil {
+		return nil, errors.New("failed to create user token")
 	}
 
 	return &response.AuthResponse{
@@ -191,23 +209,15 @@ func (s *authService) generateTokens(user *models.User) (*response.AuthResponse,
 	}, nil
 }
 
-func (s *authService) ForgotPassword(ctx context.Context, email string) error {
-	// Find user by email
-	user, err := s.userRepo.FindByEmail(ctx, email)
+func (s *authService) FetchMyRole(ctx context.Context, userID uuid.UUID) (*response.RoleResponse, error) {
+	user, err := s.userRepo.FindById(ctx, userID)
 	if err != nil {
-		// Don't return error to prevent email enumeration
-		return nil
+		return nil, ErrUserNotFound
 	}
 
-	// Generate reset token (simplified - in real app, store in DB with expiry)
-	resetToken, err := jwt.GenerateToken(user.ID, user.Email, string(user.Role), s.jwtSecret, 1*time.Hour)
-	if err != nil {
-		return err
-	}
-
-	// TODO: Send email with reset link
-	// For now, just log the token
-	_ = resetToken
-
-	return nil
+	return &response.RoleResponse{
+		ID:     user.Role.ID,
+		UserID: user.ID,
+		Code:   user.Role.Code,
+	}, nil
 }

@@ -22,6 +22,7 @@ type TransactionResponse struct {
 	PaymentMethod string     `json:"payment_method"`
 	PaymentToken  string     `json:"payment_token,omitempty"`
 	PaymentURL    string     `json:"payment_url,omitempty"`
+	PaymentName   string     `json:"payment_name,omitempty"`
 	QRCode        string     `json:"qr_code,omitempty"`
 	ExpiredAt     time.Time  `json:"expired_at"`
 	PaidAt        *time.Time `json:"paid_at,omitempty"`
@@ -57,10 +58,15 @@ type TransactionStatsResponse struct {
 
 // ToTransactionResponse converts Transaction model to response
 func ToTransactionResponse(tx *models.Transaction) *TransactionResponse {
+	gameName := tx.Game.Name
+	if gameName == "" {
+		gameName = tx.ProductItem.Game.Name
+	}
+
 	return &TransactionResponse{
 		ID:            tx.ID,
 		InvoiceNumber: tx.InvoiceNumber,
-		GameName:      tx.Game.Name,
+		GameName:      gameName,
 		ProductName:   tx.ProductName,
 		TargetUserID:  tx.TargetUserID,
 		TargetServer:  tx.TargetServer,
@@ -69,7 +75,10 @@ func ToTransactionResponse(tx *models.Transaction) *TransactionResponse {
 		TotalAmount:   tx.TotalAmount,
 		Status:        string(tx.Status),
 		PaymentMethod: tx.PaymentMethod,
+		PaymentToken:  tx.PaymentReference,
 		PaymentURL:    tx.PaymentURL,
+		PaymentName:   tx.PaymentChannel.Name,
+		QRCode:        tx.QRCode,
 		ExpiredAt:     tx.ExpiredAt,
 		PaidAt:        tx.PaidAt,
 		CompletedAt:   tx.CompletedAt,

@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
@@ -47,6 +48,9 @@ func AutoMigrate(db *gorm.DB) error {
 
 	err := db.AutoMigrate(
 		&models.User{},
+		&models.UserToken{},
+		&models.Role{},
+		&models.GameCategory{},
 		&models.Game{},
 		&models.ProductItem{},
 		&models.PaymentChannel{},
@@ -63,22 +67,51 @@ func AutoMigrate(db *gorm.DB) error {
 }
 
 func SeedDatabase(db *gorm.DB) error {
+	log.Println("Seeding database...")
+
+	roles := []models.Role{
+		{Name: "Admin", Code: "admin"},
+		{Name: "User", Code: "user"},
+	}
+
+	for _, role := range roles {
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&role).Error; err != nil {
+			return err
+		}
+	}
+
+	categories := []models.GameCategory{
+		{Name: "MOBA", Code: "moba"},
+		{Name: "Battle Royale", Code: "battle-royale"},
+		{Name: "RPG", Code: "rpg"},
+		{Name: "FPS", Code: "fps"},
+	}
+
+	for _, category := range categories {
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&category).Error; err != nil {
+			return err
+		}
+	}
+
 	var count int64
 	db.Model(&models.Game{}).Count(&count)
 	if count > 0 {
-		log.Println("Database already seeded, skipping...")
+		log.Println("Games data already exists, skipping game seeding...")
 		return nil
 	}
 
-	log.Println("Seeding database...")
+	var catMoba, catBR, catRPG, catFPS models.GameCategory
+	db.Where("code = ?", "moba").First(&catMoba)
+	db.Where("code = ?", "battle-royale").First(&catBR)
+	db.Where("code = ?", "rpg").First(&catRPG)
+	db.Where("code = ?", "fps").First(&catFPS)
 
-	// Seed games
 	games := []models.Game{
 		{
 			Name:        "Mobile Legends",
 			Code:        "mobile-legends",
 			Publisher:   "Moonton",
-			Category:    "moba",
+			CategoryID:  catMoba.ID,
 			Description: "Top-up Diamond Mobile Legends: Bang Bang",
 			Status:      models.GameStatusActive,
 			InputFields: []models.GameInputField{
@@ -102,7 +135,7 @@ func SeedDatabase(db *gorm.DB) error {
 			Name:        "Free Fire",
 			Code:        "free-fire",
 			Publisher:   "Garena",
-			Category:    "battle-royale",
+			CategoryID:  catBR.ID,
 			Description: "Top-up Diamond Free Fire",
 			Status:      models.GameStatusActive,
 			InputFields: []models.GameInputField{
@@ -119,7 +152,7 @@ func SeedDatabase(db *gorm.DB) error {
 			Name:        "PUBG Mobile",
 			Code:        "pubg-mobile",
 			Publisher:   "Krafton",
-			Category:    "battle-royale",
+			CategoryID:  catBR.ID,
 			Description: "Top-up UC PUBG Mobile",
 			Status:      models.GameStatusActive,
 			InputFields: []models.GameInputField{
@@ -136,7 +169,7 @@ func SeedDatabase(db *gorm.DB) error {
 			Name:        "Genshin Impact",
 			Code:        "genshin-impact",
 			Publisher:   "miHoYo",
-			Category:    "rpg",
+			CategoryID:  catRPG.ID,
 			Description: "Top-up Genesis Crystal Genshin Impact",
 			Status:      models.GameStatusActive,
 			InputFields: []models.GameInputField{
@@ -166,7 +199,7 @@ func SeedDatabase(db *gorm.DB) error {
 			Name:        "Valorant",
 			Code:        "valorant",
 			Publisher:   "Riot Games",
-			Category:    "fps",
+			CategoryID:  catFPS.ID,
 			Description: "Top-up Valorant Points",
 			Status:      models.GameStatusActive,
 			InputFields: []models.GameInputField{
@@ -185,7 +218,6 @@ func SeedDatabase(db *gorm.DB) error {
 		return err
 	}
 
-	// Seed payment channels
 	channels := []models.PaymentChannel{
 		{
 			Code:       "bca_va",
@@ -308,9 +340,9 @@ func CreateIndexes(db *gorm.DB) error {
 	}
 
 	if err := db.Exec(`
-		CREATE INDEX IF NOT EXISTS idx_games_active 
-		ON games(status) WHERE status = 'active'
-	`).Error; err != nil {
+        CREATE INDEX IF NOT EXISTS idx_games_active 
+        ON games(status) WHERE status = 'active'
+    `).Error; err != nil {
 		return err
 	}
 

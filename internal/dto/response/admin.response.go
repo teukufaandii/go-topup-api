@@ -22,6 +22,13 @@ type AdminGameResponse struct {
 	UpdatedAt   time.Time                `json:"updated_at"`
 }
 
+type AdminStatsResponse struct {
+	TotalUsers          int     `json:"total_users"`
+	TotalTransactions   int     `json:"total_transactions"`
+	TotalRevenue        float64 `json:"total_revenue"`
+	PendingTransactions int     `json:"pending_transactions"`
+}
+
 type GameInputFieldResponse struct {
 	Name        string                     `json:"name"`
 	Label       string                     `json:"label"`

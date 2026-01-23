@@ -26,7 +26,7 @@ type ProductItem struct {
 	ProviderSKU  string `gorm:"size:100" json:"provider_sku"`
 
 	// Relations
-	Game Game `gorm:"foreignKey:GameID" json:"game,omitempty"`
+	Game Game `gorm:"foreignKey:GameID" json:"game"`
 }
 
 func (ProductItem) TableName() string {

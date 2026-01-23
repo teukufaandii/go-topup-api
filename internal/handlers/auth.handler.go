@@ -243,26 +243,31 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 // @Success 200 {object} utils.SuccessResponse
 // @Router /auth/logout [post]
 func (h *AuthHandler) Logout(c *gin.Context) {
-	userUUID, ok := middlewares.GetUserID(c)
-	if !ok {
-		c.JSON(401, utils.ErrorResponse{
-			Success: false,
-			Error:   "Unauthorized: Invalid User Context",
-			Code:    "UNAUTHORIZED",
-		})
-		return
-	}
+    userUUID, ok := middlewares.GetUserID(c)
+    if !ok {
+        c.JSON(401, utils.ErrorResponse{
+            Success: false,
+            Error:   "Unauthorized: Invalid User Context",
+            Code:    "UNAUTHORIZED",
+        })
+        return
+    }
 
-	if err := h.authService.Logout(c.Request.Context(), userUUID); err != nil {
-		utils.InternalError(c, err.Error())
-		return
-	}
+    var req request.LogoutRequest
+    if err := c.ShouldBindJSON(&req); err != nil {
+        utils.BadRequest(c, "Refresh token is required")
+        return
+    }
 
-	utils.Success(c, gin.H{
-		"message": "Logged out successfully",
-	})
+    if err := h.authService.Logout(c.Request.Context(), userUUID, req.RefreshToken); err != nil {
+        utils.InternalError(c, err.Error())
+        return
+    }
+
+    utils.Success(c, gin.H{
+        "message": "Logged out successfully",
+    })
 }
-
 // ForgotPassword godoc
 // @Description Send password reset email
 // @Tags Auth
@@ -285,4 +290,24 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 	utils.Success(c, gin.H{
 		"message": "If your email exists in our system, you will receive a reset link",
 	})
+}
+
+func (h *AuthHandler) FetchMyRole(c *gin.Context) {
+    userUUID, ok := middlewares.GetUserID(c)
+    if !ok {
+        c.JSON(401, utils.ErrorResponse{
+            Success: false,
+            Error:   "Unauthorized: Invalid User Context",
+            Code:    "UNAUTHORIZED",
+        })
+        return
+    }
+
+    role, err := h.authService.FetchMyRole(c.Request.Context(), userUUID)
+    if err != nil {
+        utils.InternalError(c, err.Error())
+        return
+    }
+
+    utils.Success(c, role)
 }

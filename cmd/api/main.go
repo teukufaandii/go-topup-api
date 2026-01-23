@@ -8,6 +8,7 @@ import (
 	"topup-api/internal/repository"
 	"topup-api/internal/routes"
 	"topup-api/internal/services"
+	"topup-api/internal/websocket"
 	"topup-api/pkg/database"
 	"topup-api/pkg/imagekit"
 	"topup-api/pkg/payment"
@@ -31,22 +32,29 @@ func main() {
 	database.SeedDatabase(db)
 	database.CreateIndexes(db)
 
+	wsHub := websocket.NewHub()
+	go wsHub.Run()
+
 	userRepo := repository.NewUserRepository(db)
 	gameRepo := repository.NewGameRepository(db)
 	productRepo := repository.NewProductRepository(db)
 	transactionRepo := repository.NewTransactionRepository(db)
 	channelRepo := repository.NewPaymentChannelRepository(db)
+	roleRepo := repository.NewRoleRepository(db)
+	gameCategoryRepo := repository.NewGameCategoryRepository(db)
+	tokenRepo := repository.NewTokenRepository(db)
 
 	paymentGateway := payment.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransClientKey, cfg.MidtransClientID, cfg.IsProduction())
 
 	ikService := imagekit.NewImageKitService()
 
-	authService := services.NewAuthService(*userRepo, cfg.JWTSecret)
-	adminService := services.NewAdminService(*gameRepo)
+	authService := services.NewAuthService(*userRepo, *tokenRepo, cfg.JWTSecret)
+	adminService := services.NewAdminService(*gameRepo, *userRepo, *transactionRepo, *gameCategoryRepo, *roleRepo, *productRepo, wsHub)
 	gameService := services.NewGameService(*gameRepo, *productRepo)
 	productService := services.NewProductService(*productRepo, *gameRepo)
-	transactionService := services.NewTransactionService(db, *transactionRepo, *productRepo, *channelRepo, *gameRepo, paymentGateway)
+	transactionService := services.NewTransactionService(db, *transactionRepo, *productRepo, *channelRepo, *gameRepo, paymentGateway, wsHub)
 	paymentService := services.NewPaymentService(*channelRepo)
+	categoryService := services.NewCategoryService(*gameCategoryRepo)
 
 	authHandler := handlers.NewAuthHandler(authService)
 	adminHandler := handlers.NewAdminHandler(adminService, ikService)
@@ -54,6 +62,7 @@ func main() {
 	productHandler := handlers.NewProductHandler(productService)
 	transactionHandler := handlers.NewTransactionHandler(&transactionService)
 	paymentHandler := handlers.NewPaymentHandler(&paymentService, &transactionService)
+	categoryHandler := handlers.NewCategoryHandler(categoryService)
 
 	router := routes.SetupRouter(
 		authHandler,
@@ -62,8 +71,10 @@ func main() {
 		productHandler,
 		transactionHandler,
 		paymentHandler,
+		categoryHandler,
 		cfg.JWTSecret,
 		cfg.WebhookSecret,
+		wsHub,
 	)
 
 	port := os.Getenv("PORT")

@@ -1,8 +1,10 @@
 package request
 
+import "github.com/google/uuid"
+
 type AddGameRequest struct {
 	Name        string `json:"name" binding:"required"`
-	Code        string `json:"code" binding:"required,alphanum"`
+	Code        string `json:"code" binding:"required"`
 	Publisher   string `json:"publisher" binding:"required"`
 	Category    string `json:"category" binding:"required"`
 	Description string `json:"description"`
@@ -26,4 +28,31 @@ type GameInputFieldRequest struct {
 type InputFieldOptionRequest struct {
 	Value string `json:"value" binding:"required"`
 	Label string `json:"label" binding:"required"`
+}
+
+type AddGameCategoryRequest struct {
+	Name string `json:"name" binding:"required"`
+}
+
+type AddRoleRequest struct {
+	Name string `json:"name" binding:"required"`
+}
+
+type UpdateTransactionRequest struct {
+	Status string `json:"status" binding:"required"`
+}
+
+type AddProductRequest struct {
+    GameID        uuid.UUID `json:"game_id" form:"game_id"`
+    SKU           string    `json:"sku" form:"sku"`
+    Name          string    `json:"name" form:"name"`
+    Description   string    `json:"description" form:"description"`
+    Denomination  int       `json:"denomination" form:"denomination"`
+    Price         float64   `json:"price" form:"price"`
+    OriginalPrice float64   `json:"original_price" form:"original_price"`
+    Status        string    `json:"status" form:"status"`
+    SortOrder     int       `json:"sort_order" form:"sort_order"`
+    ProviderCode  string    `json:"provider_code" form:"provider_code"`
+    ProviderSKU   string    `json:"provider_sku" form:"provider_sku"`
+    IconURL       string    `json:"icon_url"`
 }

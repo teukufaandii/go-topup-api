@@ -9,6 +9,7 @@ import (
 	"topup-api/internal/dto/response"
 	"topup-api/internal/models"
 	"topup-api/internal/repository"
+	"topup-api/internal/websocket"
 	"topup-api/pkg/payment"
 
 	"github.com/google/uuid"
@@ -42,6 +43,7 @@ type transactionService struct {
 	productRepo     repository.ProductRepository
 	channelRepo     repository.PaymentChannelRepository
 	gameRepo        repository.GameRepository
+	wsHub           *websocket.Hub
 	paymentGateway  payment.Gateway
 }
 
@@ -52,6 +54,7 @@ func NewTransactionService(
 	channelRepo repository.PaymentChannelRepository,
 	gameRepo repository.GameRepository,
 	paymentGateway payment.Gateway,
+	wsHub *websocket.Hub,
 ) TransactionService {
 	return &transactionService{
 		db:              db,
@@ -60,6 +63,7 @@ func NewTransactionService(
 		channelRepo:     channelRepo,
 		gameRepo:        gameRepo,
 		paymentGateway:  paymentGateway,
+		wsHub:           wsHub,
 	}
 }
 
@@ -168,7 +172,13 @@ func (s *transactionService) CreateOrder(ctx context.Context, userID uuid.UUID, 
 		transaction.Game = *game
 	}
 
-	return response.ToTransactionResponse(transaction), nil
+	resp := response.ToTransactionResponse(transaction)
+
+	s.wsHub.BroadcastToUser(userID.String(), "transaction_created", map[string]interface{}{
+		"transaction": resp,
+	})
+
+	return resp, nil
 }
 
 func (s *transactionService) GetTransactionByInvoice(ctx context.Context, invoice string) (*response.TransactionResponse, error) {
@@ -216,7 +226,13 @@ func (s *transactionService) CancelTransaction(ctx context.Context, userID, tran
 	}
 
 	transaction.Status = models.TransactionStatusCancelled
-	return s.transactionRepo.Update(ctx, transaction)
+	err = s.transactionRepo.Update(ctx, transaction)
+	if err == nil {
+		s.wsHub.BroadcastToUser(transaction.UserID.String(), "transaction_updated", map[string]interface{}{
+			"transaction": response.ToTransactionResponse(transaction),
+		})
+	}
+	return err
 }
 
 func (s *transactionService) GetTransactionStats(ctx context.Context, userID uuid.UUID) (*response.TransactionStatsResponse, error) {
@@ -258,11 +274,19 @@ func (s *transactionService) HandlePaymentCallback(ctx context.Context, req *req
 				}
 			}
 
-			go s.processTopUp(ctx, transaction)
+			s.wsHub.BroadcastToUser(transaction.UserID.String(), "transaction_updated", map[string]interface{}{
+				"transaction": response.ToTransactionResponse(transaction),
+			})
+
+			go s.processTopUp(context.Background(), transaction)
 
 		case "EXPIRED", "FAILED", "CANCELLED":
 			transaction.Status = models.TransactionStatusFailed
 			transaction.FailReason = req.Status
+
+			s.wsHub.BroadcastToUser(transaction.UserID.String(), "transaction_updated", map[string]interface{}{
+				"transaction": response.ToTransactionResponse(transaction),
+			})
 		}
 
 		return tx.Save(transaction).Error
@@ -283,16 +307,25 @@ func (s *transactionService) CheckPaymentStatus(ctx context.Context, transaction
 			transaction.Status = models.TransactionStatusPaid
 			transaction.PaidAt = &now
 			s.transactionRepo.Update(ctx, transaction)
+
+			s.wsHub.BroadcastToUser(transaction.UserID.String(), "transaction_updated", map[string]interface{}{
+				"transaction": response.ToTransactionResponse(transaction),
+			})
+
+			go s.processTopUp(context.Background(), transaction)
 		}
 	}
 
 	return response.ToTransactionResponse(transaction), nil
-
 }
 
 func (s *transactionService) processTopUp(ctx context.Context, transaction *models.Transaction) {
 	transaction.Status = models.TransactionStatusProcess
 	s.transactionRepo.Update(ctx, transaction)
+
+	s.wsHub.BroadcastToUser(transaction.UserID.String(), "transaction_updated", map[string]interface{}{
+		"transaction": response.ToTransactionResponse(transaction),
+	})
 
 	time.Sleep(2 * time.Second)
 
@@ -300,6 +333,10 @@ func (s *transactionService) processTopUp(ctx context.Context, transaction *mode
 	transaction.Status = models.TransactionStatusSuccess
 	transaction.CompletedAt = &now
 	s.transactionRepo.Update(ctx, transaction)
+
+	s.wsHub.BroadcastToUser(transaction.UserID.String(), "transaction_updated", map[string]interface{}{
+		"transaction": response.ToTransactionResponse(transaction),
+	})
 }
 
 func (s *transactionService) GetPaymentGateway() payment.Gateway {

@@ -21,9 +21,24 @@ func NewUserRepository(db *gorm.DB) *UserRepository {
 	}
 }
 
+func (u *UserRepository) FindById(ctx context.Context, id uuid.UUID) (*models.User, error) {
+	var user models.User
+	err := u.db.WithContext(ctx).
+		Preload("Role").
+		Where("id = ?", id).
+		First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &user, err
+}
+
 func (u *UserRepository) FindByEmail(ctx context.Context, email string) (*models.User, error) {
 	var user models.User
-	err := u.db.WithContext(ctx).Where("email = ?", email).First(&user).Error
+	err := u.db.WithContext(ctx).
+		Preload("Role").
+		Where("email = ?", email).
+		First(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -38,22 +53,42 @@ func (r *UserRepository) ExistsByEmail(ctx context.Context, email string) (bool,
 }
 
 func (r *UserRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status models.UserStatus) error {
-    return r.db.WithContext(ctx).
-        Model(&models.User{}).
-        Where("id = ?", id).
-        Update("status", status).Error
+	return r.db.WithContext(ctx).
+		Model(&models.User{}).
+		Where("id = ?", id).
+		Update("status", status).Error
 }
 
 func (r *UserRepository) FindWithTransactions(ctx context.Context, id uuid.UUID) (*models.User, error) {
-    var user models.User
-    err := r.db.WithContext(ctx).
-        Preload("Transactions", func(db *gorm.DB) *gorm.DB {
-            return db.Order("created_at DESC").Limit(10)
-        }).
-        Where("id = ?", id).
-        First(&user).Error
-    if errors.Is(err, gorm.ErrRecordNotFound) {
-        return nil, ErrNotFound
-    }
-    return &user, err
+	var user models.User
+	err := r.db.WithContext(ctx).
+		Preload("Role").
+		Preload("Transactions", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at DESC").Limit(10)
+		}).
+		Where("id = ?", id).
+		First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &user, err
+}
+
+func (r *UserRepository) FindRoleByCode(ctx context.Context, code string) (*models.Role, error) {
+	var role models.Role
+	err := r.db.WithContext(ctx).Where("code = ?", code).First(&role).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &role, err
+}
+
+func (r *UserRepository) GetAdminStatsUser(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Model(&models.User{}).
+		Joins("JOIN roles ON roles.id = users.role_id").
+		Where("roles.code = ? AND users.status = ?", "user", "active").
+		Count(&count).Error
+	return count, err
 }
